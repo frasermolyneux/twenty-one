@@ -32,7 +32,7 @@ The required `build-and-test` installs dependencies, runs the no-op `npm run bui
 
 Wait for the latest non-draft PR Verify source build to succeed on the **exact tested merge** before adding `run-prd-plan`. The verifier job has only `actions: read`, with no checkout or cloud access. Missing, stale, incomplete or unsuccessful evidence blocks the plan. If the label was added too early, remove and re-add it after validation succeeds; don't rebuild unchanged inputs solely for the label. A new source event with the label still present uses its own successful build. The requested plan keeps its normal Terraform PR comment.
 
-The called jobs check the original `pull_request` event, the calling workflow and eligibility again. They keep their existing environments, OIDC identity and permission ceiling; no secrets are passed or inherited.
+The called jobs check the original `pull_request` event, the calling workflow and eligibility again. They keep their existing environments, OIDC identity and permission ceiling. Each call passes only `CLOUDFLARE_API_KEY` by name, because an environment secret is otherwise empty in a called workflow. PR Verify requires that secret, and nothing is inherited. The verifier receives no secrets.
 
 Only superseded builds are cancelled, separately for source and `deploy-dev`. Label traffic cannot replace pending source validation. Terraform and deployment jobs keep their shared Development and Production locks and use `queue: max`, so they wait rather than cancel active work or replace pending work (up to 100 pending per group).
 
