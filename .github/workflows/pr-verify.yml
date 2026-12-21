@@ -1,25 +1,36 @@
 name: PR Verify
+run-name: "PR Verify #${{ github.event.pull_request.number }} ${{ github.event.action }} ${{ github.sha }}"
 
-# Label-based workflow control:
-# - Default: Build/test + Terraform plan for Development (skips drafts)
-# - 'deploy-dev': Terraform plan+apply and deploy to Development
-# - 'run-prd-plan': Terraform plan for Production
-
+# Source events run directly and own the required build-and-test check.
+# PR Controls calls this workflow when deploy-dev is added, or when run-prd-plan is added
+# after verifying a successful source build of the same merge. Called checks carry its job prefix.
 on:
   pull_request:
-    types: [opened, synchronize, reopened, ready_for_review, labeled, unlabeled]
+    types: [opened, synchronize, reopened, ready_for_review]
+  workflow_call:
+    secrets:
+      # Environment secrets resolve empty in a called workflow unless the caller passes them by name.
+      CLOUDFLARE_API_KEY:
+        required: true
 
 permissions: {}
 
-concurrency:
-  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
-  cancel-in-progress: true
-
 jobs:
   build-and-test:
+    name: build-and-test
     permissions:
       contents: read
-    if: github.event.pull_request.draft == false
+    if: >-
+      github.event_name == 'pull_request' && github.event.pull_request.draft == false &&
+      ((github.workflow_ref == format('{0}/.github/workflows/pr-verify.yml@{1}', github.repository, github.ref) &&
+        contains(fromJSON('["opened","synchronize","reopened","ready_for_review"]'), github.event.action)) ||
+       (github.workflow_ref == format('{0}/.github/workflows/pr-controls.yml@{1}', github.repository, github.ref) &&
+        github.event.action == 'labeled' && github.event.label.name == 'deploy-dev' &&
+        github.event.pull_request.user.login != 'dependabot[bot]'))
+    # Supersede only stale builds; Terraform jobs wait on the shared environment locks.
+    concurrency:
+      group: ${{ github.workflow }}-${{ github.event.pull_request.number }}-${{ github.event.action == 'labeled' && 'deploy-dev' || 'source' }}
+      cancel-in-progress: true
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
@@ -57,6 +68,7 @@ jobs:
     runs-on: ubuntu-latest
     concurrency:
       group: ${{ github.repository }}-dev
+      queue: max
     env:
       TF_VAR_cloudflare_api_token: ${{ secrets.CLOUDFLARE_API_KEY }}
       AZURE_CLIENT_ID: ${{ vars.AZURE_CLIENT_ID }}
@@ -86,6 +98,7 @@ jobs:
     runs-on: ubuntu-latest
     concurrency:
       group: ${{ github.repository }}-dev
+      queue: max
     steps:
       - uses: frasermolyneux/actions/terraform-plan-and-apply@977ddbedf7f5c6e2fae98ff1d6ec6a9c7669d778 # v6.0.0
         with:
@@ -123,6 +136,7 @@ jobs:
     runs-on: ubuntu-latest
     concurrency:
       group: ${{ github.repository }}-dev
+      queue: max
     steps:
       - name: Download site artifact
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
@@ -159,12 +173,19 @@ jobs:
       contents: read
       id-token: write
       pull-requests: write
-    if: github.event.pull_request.draft == false && contains(github.event.pull_request.labels.*.name, 'run-prd-plan') && (contains(fromJson('["opened","synchronize","reopened","ready_for_review"]'), github.event.action) || (github.event.action == 'labeled' && github.event.label.name == 'run-prd-plan'))
+    if: >-
+      !cancelled() && github.event_name == 'pull_request' && github.event.pull_request.draft == false &&
+      ((needs.build-and-test.result == 'success' &&
+        contains(fromJSON('["opened","synchronize","reopened","ready_for_review"]'), github.event.action) &&
+        contains(github.event.pull_request.labels.*.name, 'run-prd-plan')) ||
+       (github.workflow_ref == format('{0}/.github/workflows/pr-controls.yml@{1}', github.repository, github.ref) &&
+        github.event.action == 'labeled' && github.event.label.name == 'run-prd-plan'))
     needs: build-and-test
     environment: Production
     runs-on: ubuntu-latest
     concurrency:
       group: ${{ github.repository }}-prd
+      queue: max
     env:
       TF_VAR_cloudflare_api_token: ${{ secrets.CLOUDFLARE_API_KEY }}
       AZURE_CLIENT_ID: ${{ vars.AZURE_CLIENT_ID }}

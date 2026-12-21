@@ -5,31 +5,48 @@ Target: Engineers working on twenty-one (Azure Static Web App). Covers branch st
 ## Branch Strategy & Triggers
 
 ### Feature Development feature/*, bugfix/*, hotfix/*
-- **build-and-test.yml**: Runs on push to feature/bugfix/hotfix branches
-  - Installs Node 20.x, restores dependencies, runs `npm run build`
-  - Uploads static site artifact for reuse
-  - Purpose: fast feedback on WIP changes
+- **build-and-test.yml**: On feature/bugfix/hotfix pushes, `feature-build-and-test` packages the site for `src/**` changes and `terraform-plan-dev` plans Development for `terraform/**` changes. Neither reports the required PR check.
 
-### Pull Requests → main
-- **pr-verify.yml**: Validation pipeline (runs on PR open, updates, reopen, ready for review, label changes)
-  - Build and package static site
-  - Terraform plan for dev by default (skips drafts)
-  - Terraform plan+apply and deploy to dev when labeled `deploy-dev` (Dependabot-authored PRs are excluded from apply/deploy even when labeled; validate dev deploys from a non-dependabot branch)
-  - Terraform plan for prd when labeled `run-prd-plan`
-  - Concurrency groups prevent parallel dev/prd operations
+### PR Verify event matrix
+
+Two workflows keep label activity out of the check suite GitHub evaluates for merge:
+
+- `pr-verify.yml` (**PR Verify**) runs on **source events** (`opened`, `synchronize`, `reopened`, `ready_for_review`) using the PR's current labels. Only its direct, non-draft runs report the required `build-and-test` check.
+- `pr-controls.yml` (**PR Controls**) runs only when a label is added. Only that label can request work. It calls PR Verify, so called checks appear with its job prefix, such as `deploy-dev / build-and-test`.
+
+| Event | Workflow | Build or verification | Development | Production |
+| --- | --- | --- | --- | --- |
+| Draft PR, any event | Either | None | None | None |
+| Source, neither control | PR Verify | `build-and-test` | Plan | None |
+| Source, `run-prd-plan` | PR Verify | `build-and-test` | Plan | Plan |
+| Source, `deploy-dev` | PR Verify | `build-and-test` | Plan, apply and deploy | None |
+| Source, both controls | PR Verify | `build-and-test` | Plan, apply and deploy | Plan |
+| Add `deploy-dev`, even with `run-prd-plan` present | PR Controls | `deploy-dev / build-and-test` | Plan, apply and deploy | None |
+| Add `run-prd-plan`, even with `deploy-dev` present | PR Controls | `verify-pr-validation` only | None | Plan only if verified |
+| Add any other label | PR Controls | None | None | None |
+| Remove a label | None | None | None | None |
+
+Dependabot-authored PRs cannot apply or deploy. With `deploy-dev` present they skip Development, and adding that label does not start a control build. The other source and Production rules still apply.
+
+The required `build-and-test` installs dependencies, runs the no-op `npm run build` and uploads `static-site`; it does not run application tests. Development deployments consume the artifact from the same run. A control build or skipped check is not validation.
+
+Wait for the latest non-draft PR Verify source build to succeed on the **exact tested merge** before adding `run-prd-plan`. The verifier job has only `actions: read`, with no checkout or cloud access. It checks only the latest source run attempt for the PR head and its exact `build-and-test` job; control and called runs never count. It waits up to 15 minutes for a missing or in-flight source run, then fails closed. Stale, incomplete or unsuccessful evidence blocks the plan. If the label was added too early, remove and re-add it after validation succeeds; don't rebuild unchanged inputs solely for the label. A new source event with the label still present uses its own successful build. The requested plan keeps its normal Terraform PR comment.
+
+The called jobs check the original `pull_request` event, the calling workflow and eligibility again. They keep their existing environments, OIDC identity and permission ceiling. Each call passes only `CLOUDFLARE_API_KEY` by name, because an environment secret is otherwise empty in a called workflow. PR Verify requires that secret, and nothing is inherited. The verifier receives no secrets.
+
+Only superseded builds are cancelled, separately for source and `deploy-dev`. Label traffic cannot replace pending source validation. Terraform and deployment jobs keep their shared Development and Production locks and use `queue: max`, so they wait rather than cancel active work or replace pending work (up to 100 pending per group).
 
 ### Main Branch on merge
-- **deploy-prd.yml**: Promotion pipeline
-  - Build → Dev plan/apply → Deploy Dev → Prd plan/apply → Deploy Prd
-  - Triggers: push to `main`, weekly schedule (Thu 3am UTC), manual dispatch
-  - Workflow-level concurrency enforced via env groups
+- **deploy-prd.yml**: Only pushes to `main` touching `src/**` or `terraform/**` enter deployment concurrency. CI-only and documentation-only merges don't deploy. Change detection and Development state determine which build, Terraform and site deployment steps run before Production.
 
 ### Scheduled & On-Demand
-- **codequality.yml**: Weekly Monday 3am UTC + on PR/push to main
+- **codequality.yml**: Monday 07:45 UTC, non-draft source events targeting `main` and pushes to `main`
   - SonarCloud (JavaScript) + CodeQL (JavaScript/TypeScript)
+- **deploy-prd.yml**: Friday 07:00 UTC maintenance skips Development; manual dispatch also supports Development.
 - **deploy-dev.yml**: Manual dispatch
   - Build → Dev plan/apply → Deploy Dev
-- **destroy-development.yml** / **destroy-environment.yml**: Manual destroys for dev or targeted environments
+- **destroy-development.yml**: Daily at 23:50 UTC or manual dispatch. Development is ephemeral; check the actual run and any later deployments before diagnosing missing resources.
+- **destroy-environment.yml**: Manual dispatch only, targeting `dev` or `prd`.
 
 ## Standard Developer Flow
 
@@ -41,60 +58,13 @@ npm install
 npm run build
 ```
 
-### Feature Branch → PR → Merge Flow
-
-```mermaid
-graph TD
-    A[Create feature branch] --> B[Make commits]
-    B --> C{Push to feature/bugfix/hotfix}
-    C --> D[build-and-test runs]
-    D --> E[Open PR to main]
-    E --> F[pr-verify triggers]
-    F --> G[Build & Package]
-    G --> H[Dev TF Plan]
-    H --> I{Add deploy-dev label?}
-    I -->|Yes| J[Dev TF Apply + Deploy]
-    I -->|No| K[Review & Approve]
-    J --> K
-    K --> L[Merge PR]
-    L --> M[deploy-prd triggers]
-    M --> N[Build & Package]
-    N --> O[Dev TF Apply]
-    O --> P[Deploy to Dev]
-    P --> Q[Prd TF Apply]
-    Q --> R[Deploy to Prd]
-
-    style D fill:#e1f5ff
-    style F fill:#e1f5ff
-    style M fill:#ffe1e1
-    style O fill:#90EE90
-    style P fill:#90EE90
-    style Q fill:#FFB6C1
-    style R fill:#FFB6C1
-```
-
-## Copilot & Label Flow
-
-- Copilot branches follow the same rules; draft PRs skip Terraform by default
-- Add `deploy-dev` to run dev plan/apply + deploy; add `run-prd-plan` to run the prd plan
-- Dependabot-authored PRs only ever run the read-only dev plan; the `deploy-dev` apply/deploy jobs are guarded to non-dependabot authors, so exercise the dev deployment from a regular feature branch
+For changes to the game, also exercise the site in a browser. Before merging, check the current source validation, required checks and review using the [delivery workflow](https://github.com/frasermolyneux/.github/blob/main/docs/delivery-workflow.md). Copilot branches follow the same rules.
 
 ## Pipeline Building Blocks
 
 - **Terraform**: `terraform-plan`, `terraform-plan-and-apply`, `terraform-destroy` composites from `frasermolyneux/actions`
 - **Deployment**: `Azure/static-web-apps-deploy@v1` with API key pulled via `az staticwebapp secrets list`
 - **Quality**: SonarCloud + CodeQL (JavaScript/TypeScript)
-
-## Quick Reference
-
-| Scenario           | Workflow       | Trigger                  | Terraform     | Deploy      |
-| ------------------ | -------------- | ------------------------ | ------------- | ----------- |
-| Feature commit     | build-and-test | Push to feature/bugfix   | ❌             | ❌           |
-| PR validation      | pr-verify      | PR to main               | Dev plan      | Dev (label) |
-| Merge to main      | deploy-prd     | Push to main             | Dev+Prd apply | Dev+Prd     |
-| Manual dev refresh | deploy-dev     | Manual dispatch          | Dev apply     | Dev         |
-| Weekly maintenance | deploy-prd     | Thursday 3am UTC         | Dev+Prd apply | Dev+Prd     |
-| Code quality       | codequality    | Monday 3am UTC + PR/push | ❌             | ❌           |
 
 ## Environment Variables
 

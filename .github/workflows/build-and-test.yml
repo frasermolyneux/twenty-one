@@ -25,7 +25,8 @@ jobs:
             src:src/**
             terraform:terraform/**
 
-  build-and-test:
+  # Must not report the required PR check name on a PR head commit.
+  feature-build-and-test:
     needs: detect-changes
     if: needs.detect-changes.outputs.src == 'true'
     permissions:

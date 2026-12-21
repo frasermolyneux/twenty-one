@@ -17,5 +17,6 @@ Twenty One is a framework-free blackjack practice site hosted as an Azure Static
 - For maintained JavaScript changes, use the browser-focused checks documented by the repository; no unit-test runner is configured.
 - Terraform formatting: `terraform -chdir=terraform fmt -check -recursive`.
 - Use state-backed Terraform plans only for infrastructure changes with the required environment access.
+- Follow the [PR Verify event matrix](../docs/development-workflows.md#pr-verify-event-matrix). Keep label additions in `pr-controls.yml`, separate from the source suite. A control build is not source validation. Check scheduled Development teardown before treating missing resources as a failure.
 
 See [`../docs/development-workflows.md`](../docs/development-workflows.md) for deployment behavior and [`../AGENTS.md`](../AGENTS.md) for the portable execution brief.
