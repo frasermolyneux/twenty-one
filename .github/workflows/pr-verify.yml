@@ -8,6 +8,10 @@ on:
   pull_request:
     types: [opened, synchronize, reopened, ready_for_review]
   workflow_call:
+    inputs:
+      verified-attempt:
+        type: string
+        description: PR Controls run attempt whose verify-pr-validation job approved a run-prd-plan request.
     secrets:
       # Environment secrets resolve empty in a called workflow unless the caller passes them by name.
       CLOUDFLARE_API_KEY:
@@ -192,6 +196,32 @@ jobs:
       AZURE_TENANT_ID: ${{ vars.AZURE_TENANT_ID }}
       AZURE_SUBSCRIPTION_ID: ${{ vars.AZURE_SUBSCRIPTION_ID }}
     steps:
+      # A partial re-run keeps the verification job's earlier output, so require this attempt's receipt.
+      - name: Reject a label retry without current verification
+        if: github.event.action == 'labeled' && inputs.verified-attempt != github.run_attempt
+        env:
+          VERIFIED_ATTEMPT: ${{ inputs.verified-attempt }}
+        run: |
+          echo "::error::Source validation was verified in attempt '${VERIFIED_ATTEMPT:-none}', not this attempt ($GITHUB_RUN_ATTEMPT). Re-run all PR Controls jobs to verify it again before planning."
+          exit 1
+
+      - name: Confirm the PR still requests this plan on this merge
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          REQUIRED_LABEL: run-prd-plan
+        run: |
+          $pr = $null
+          try { $pr = gh api "repos/$env:GITHUB_REPOSITORY/pulls/$env:PR_NUMBER" | ConvertFrom-Json } catch { }
+          if ($LASTEXITCODE -ne 0 -or $null -eq $pr -or $pr.state -ne 'open' -or $pr.draft -ne $false -or
+              $pr.head.sha -ne $env:HEAD_SHA -or $pr.merge_commit_sha -ne $env:GITHUB_SHA -or
+              $env:REQUIRED_LABEL -notin @($pr.labels.name)) {
+            Write-Output "::error::Cannot confirm an open, ready PR still labelled $env:REQUIRED_LABEL at head $env:HEAD_SHA and merge $env:GITHUB_SHA. Check the PR, then push, reopen or re-add the label to request a current plan."
+            exit 1
+          }
+
       - uses: frasermolyneux/actions/terraform-plan@977ddbedf7f5c6e2fae98ff1d6ec6a9c7669d778 # v6.0.0
         with:
           terraform-version: "1.17.1"
