@@ -17,6 +17,8 @@ jobs:
     permissions:
       actions: read
     runs-on: ubuntu-latest
+    outputs:
+      verified-attempt: ${{ steps.receipt.outputs.attempt }}
     steps:
       - uses: frasermolyneux/actions/verify-pr-validation@27c65180a89e03e6b5a763e7857feb56de1faa83 # verify-pr-validation/v1.0.0
         with:
@@ -26,6 +28,10 @@ jobs:
           merge-sha: ${{ github.sha }}
           github-token: ${{ github.token }}
 
+      # Receipt for the plan: a partial re-run keeps this output from an earlier attempt.
+      - id: receipt
+        run: echo "attempt=$GITHUB_RUN_ATTEMPT" >> "$GITHUB_OUTPUT"
+
   run-prd-plan:
     needs: verify-pr-validation
     if: needs.verify-pr-validation.result == 'success'
@@ -34,6 +40,8 @@ jobs:
       id-token: write
       pull-requests: write
     uses: ./.github/workflows/pr-verify.yml
+    with:
+      verified-attempt: ${{ needs.verify-pr-validation.outputs.verified-attempt }}
     secrets:
       CLOUDFLARE_API_KEY: ${{ secrets.CLOUDFLARE_API_KEY }}
 

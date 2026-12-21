@@ -32,7 +32,7 @@ terraform -chdir=terraform plan -var-file=tfvars/dev.tfvars
 
 ## Maintenance rules
 
-- Keep the [PR Verify event matrix](docs/development-workflows.md#pr-verify-event-matrix) current. Label additions belong in PR Controls; only direct PR Verify source runs may report the required `build-and-test` name, so don't give feature-push or control jobs that name. Only a real source `build-and-test` counts as validation. Don't rebuild for a plan label, reuse a different merge's evidence, cancel stateful jobs to refresh a check, or toggle live labels to test routing.
+- Keep the [PR Verify event matrix](docs/development-workflows.md#pr-verify-event-matrix) current. Label additions belong in PR Controls; only direct PR Verify source runs may report the required `build-and-test` name, so don't give feature-push or control jobs that name. Only a real source `build-and-test` counts as validation. Don't rebuild for a plan label, reuse a different merge's evidence, cancel stateful jobs to refresh a check, or toggle live labels to test routing. Keep the Production plan's verification-receipt and current-request checks; retry a label-requested plan with **Re-run all jobs**, never a partial re-run.
 - Development is ephemeral: check the scheduled or manual teardown history before interpreting absence as drift. Don't apply to restore it as a validation step.
 - Bump `CACHE_NAME` in `src/sw.js` whenever cached assets (`index.html`, `styles.css`, `script.js`, the Google Fonts URL) change, so the service worker doesn't serve stale content.
 - Keep `src/staticwebapp.config.json` `mimeTypes` aligned with any new served file extensions.
