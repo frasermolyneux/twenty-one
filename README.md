@@ -7,6 +7,7 @@
 [![Destroy Development](https://github.com/frasermolyneux/twenty-one/actions/workflows/destroy-development.yml/badge.svg)](https://github.com/frasermolyneux/twenty-one/actions/workflows/destroy-development.yml)
 [![Destroy Environment](https://github.com/frasermolyneux/twenty-one/actions/workflows/destroy-environment.yml/badge.svg)](https://github.com/frasermolyneux/twenty-one/actions/workflows/destroy-environment.yml)
 [![PR Verify](https://github.com/frasermolyneux/twenty-one/actions/workflows/pr-verify.yml/badge.svg)](https://github.com/frasermolyneux/twenty-one/actions/workflows/pr-verify.yml)
+[![PR Controls](https://github.com/frasermolyneux/twenty-one/actions/workflows/pr-controls.yml/badge.svg)](https://github.com/frasermolyneux/twenty-one/actions/workflows/pr-controls.yml)
 
 ## Documentation
 * [Development Workflows](/docs/development-workflows.md) - Branch strategy, CI/CD triggers, and typical development flows for the Azure Static Web App.

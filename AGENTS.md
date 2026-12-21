@@ -4,6 +4,8 @@ Static blackjack card-counting trainer (vanilla HTML/CSS/JS) hosted as an Azure 
 
 > Humans in VS Code: see `.github/copilot-instructions.md` for orientation.
 
+Follow the shared [delivery workflow](https://github.com/frasermolyneux/.github/blob/main/docs/delivery-workflow.md).
+
 ## Layout
 
 - `src/` — the site: `index.html`, `styles.css`, `script.js` (game logic), `sw.js` (service worker cache), `staticwebapp.config.json` (SPA routing + MIME types)
@@ -30,6 +32,8 @@ terraform -chdir=terraform plan -var-file=tfvars/dev.tfvars
 
 ## Maintenance rules
 
+- Keep the [PR Verify event matrix](docs/development-workflows.md#pr-verify-event-matrix) current. Label additions belong in PR Controls; only direct PR Verify source runs may report the required `build-and-test` name, so don't give feature-push or control jobs that name. Only a real source `build-and-test` counts as validation. Don't rebuild for a plan label, reuse a different merge's evidence, cancel stateful jobs to refresh a check, or toggle live labels to test routing.
+- Development is ephemeral: check the scheduled or manual teardown history before interpreting absence as drift. Don't apply to restore it as a validation step.
 - Bump `CACHE_NAME` in `src/sw.js` whenever cached assets (`index.html`, `styles.css`, `script.js`, the Google Fonts URL) change, so the service worker doesn't serve stale content.
 - Keep `src/staticwebapp.config.json` `mimeTypes` aligned with any new served file extensions.
 - `terraform/static_web_app.tf` owns the `azurerm_static_web_app`, its Cloudflare CNAME record, and custom domain binding. The resource group is resolved via a data source; the Cloudflare zone ID is configured per environment. This repo does not consume `platform-hosting`/`platform-monitoring` remote state.
